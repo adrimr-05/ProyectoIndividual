@@ -1,0 +1,253 @@
+---
+title: "Proyecto Individual"
+author: "Adriana Monge"
+format: html
+editor: visual
+---
+
+# Preliminar
+
+```{r}
+# Cargamos las librerías que vamos a usar.
+library(readr)
+library(tidyverse)
+library(corrplot)
+
+# Leer el archivo directamente, esto porque el archivo está en el mismo directorio.
+datos <- read_csv("test.csv")
+
+# Convertir nombres a formato válido de R, para evitar espacios, símbolos y cosas que no lea.
+names(datos) <- make.names(names(datos))
+
+# Crear la edad a partir de BORN para tener esta variable para el análisis. Pasamos Born a fecha y calculamos diferencia con un floor para que de la edad que tiene cumplida.
+datos <- datos %>%
+  mutate(
+    Born = ymd(Born),
+    Age = floor(interval(Born, today()) / years(1))
+  )
+
+# Filtrar solo las variables seleccionadas en este caso para el análisis.
+datos_filtrados <- datos %>%
+  select(
+    First.Name,
+    Age,
+    Position,
+    Salary,
+    PTS,
+    TOI,
+    GWG,
+    BLK.,
+    FO.,
+    ixG,
+    DPS,
+    OPS
+  )
+
+
+
+# Verificar estructura del filtrado para ver que todo esté bien
+str(datos_filtrados)
+```
+
+# Estadística Descriptiva
+
+```{r}
+# Seleccionamos solo variables numéricas para el análisis.
+datos_numericos <- datos_filtrados %>% select(-First.Name, -Position)
+
+# Creamos un resumen para describir los datos con media, mediana, mínimo, máximo, cuartiles, ds, y coeficiente de variación, para comparar la variabilidad.
+resumen_largo <- datos_numericos %>%
+  pivot_longer(cols = everything(), names_to = "variable", values_to = "valor") %>%
+  group_by(variable) %>%
+  summarise(
+    media = mean(valor, na.rm = TRUE),
+    mediana = median(valor, na.rm = TRUE),
+    min = min(valor, na.rm = TRUE),
+    q1 = quantile(valor, 0.25, na.rm = TRUE),
+    q3 = quantile(valor, 0.75, na.rm = TRUE),
+    max = max(valor, na.rm = TRUE),
+    sd = sd(valor, na.rm = TRUE),
+    coef_var = sd / media
+  )
+
+# Mostramos primeras filas.
+head(resumen_largo)
+```
+
+# Gráficos
+
+```{r}
+# Para ver la distribución de los tipos de posiciones.
+ggplot(datos_filtrados, aes(x = Position)) +
+  geom_bar(fill = "darkblue") +
+  labs(title = "Distribución de posiciones de jugadores", x = "Posición", y = "Cantidad de jugadores") +
+  theme_minimal() +
+  coord_flip()
+
+# Distribución y presencia de valores extremos de el Salario.
+
+ggplot(datos, aes(x = Salary)) +
+  geom_histogram(binwidth = 500000, fill = "brown", color = "white") +
+  labs(title = "Distribución del salario", x = "Salario", y = "Frecuencia")
+
+# Histograma de edad: distribución de edades
+ggplot(datos_filtrados, aes(x = Age)) +
+  geom_histogram(binwidth = 1, fill = "darkgreen", color = "white") +
+  labs(title = "Distribución de edad de jugadores", x = "Edad", y = "Frecuencia")
+
+# Histograma de puntos totales
+ggplot(datos_filtrados, aes(x = PTS)) +
+  geom_histogram(binwidth = 5, fill = "pink", color = "white") +
+  labs(title = "Distribución de puntos", x = "PTS", y = "Frecuencia")
+
+# Histograma de goles ganadores GWG
+ggplot(datos_filtrados, aes(x = GWG)) +
+  geom_histogram(binwidth = 1, fill = "darkgreen", color = "white") +
+  labs(title = "Distribución de Goles Ganadores", x = "GWG", y = "Frecuencia")
+
+# Densidad de tiempo en el hielo TOI
+ggplot(datos_filtrados, aes(x = TOI)) +
+  geom_density(fill = "skyblue", alpha = 0.6) +
+  labs(title = "Distribución de tiempo en hielo (TOI)", x = "TOI", y = "Densidad") +
+  theme_minimal()
+
+# Gráficos de densidad para las variables goles esperados por individuo (ixG), porcentaje de puntos ofensivos (OPS), acciones de puntos defensivos (DPS)
+
+vars2 <- c("ixG","OPS","DPS")
+for(v in vars2){
+  print(
+    ggplot(datos, aes_string(x = v)) +
+      geom_density(fill = "turquoise", alpha = 0.5) +
+      labs(title = paste("Densidad de", v), x = v, y = "Densidad")
+  )
+}
+
+
+# Boxplot de salario por posición (para ver diferencias)
+ggplot(datos_filtrados, aes(x = Position, y = Salary)) +
+  geom_boxplot(fill = "tomato") +
+  labs(title = "Salario por posición", x = "Posición", y = "Salario") + 
+  coord_flip()
+
+# Puntos por posición (ver puntos por posición)
+
+ggplot(datos, aes(x = Position, y = PTS)) +
+  geom_boxplot(fill = "orange") +
+  labs(title = "Puntos por posición", x = "Posición", y = "PTS") +
+  coord_flip()
+
+
+# Este for muestra la relación del salario con cada variable numérica utilizada, lo que hace es crear todos los gráficos autimáticamente.
+vars <- c("PTS","TOI","GWG","BLK.","FO.","ixG","DPS","OPS")
+
+for(v in vars){
+  print(
+    ggplot(datos, aes_string(x = v, y = "Salary")) +
+      geom_point(alpha = 0.6) +
+      geom_smooth(method = "lm", se = FALSE, color = "salmon") +
+      labs(title = paste("Relación entre", v, "y salario"),
+           x = v, y = "Salario")
+  )
+}
+
+
+```
+
+# Correlaciones
+
+```{r}
+
+# Calcular matriz de correlación, el uso de use = "complete.obs" descarta filas NA para evitar errores.
+correlaciones <- cor(datos_numericos, use = "complete.obs")
+# Redondea las correlaciones
+round(correlaciones, 2)
+
+
+# Mapa de calor de correlaciones para visualizarlo
+corrplot(
+  correlaciones, 
+  method = "color", 
+  type = "upper", 
+  tl.cex = 0.8, 
+  tl.col = "black", 
+  addCoef.col = "black" #Muestra los números
+)
+
+# Esta función la busqué a partir de la necesidad de mostrar la relación entre las diferentes variables del análisis. La investigue de varias fuentes, entre ellas el CRAN, https://search.r-project.org/CRAN/refmans/corrplot/html/corrplot-package.html?utm_source=chatgpt.com. Un libro de estadística aplicada https://espanol.libretexts.org/Bookshelves/Estadisticas/Estadistica_Aplicada/Libro%3A_Aprendiendo_Estadistica_con_R_-_Un_tutorial_para_Estudiantes_de_Psicologia_y_otros_Principiantes_(Navarro)/05%3A_Estadistica_Descriptiva/5.07%3A_Correlaciones?utm_source=chatgpt.com.
+# Entre otras para poder entender y utilizar de la mejor manera esta función.
+```
+
+# Modelos Lineales
+
+```{r}
+# Modelo lineal simple este lo que hace es predecir el salario usando distintas variables. Para ver cual nos lo representa mejor.
+
+#Este es con PTS. Para así ver el desempeño ofensivo en el salario.
+modelo_pts <- lm(Salary ~ PTS, data = datos_filtrados)
+
+# Resumen del modelo
+summary(modelo_pts)
+
+# Visualizar la regresión lineal con los puntos reales.
+ggplot(datos_filtrados, aes(x = PTS, y = Salary)) +
+  geom_point(alpha = 0.6) +
+  geom_smooth(method = "lm", se = TRUE, color = "blue") +
+  labs(title = "Regresión lineal: Puntos vs Salario", x = "PTS", y = "Salario")
+
+#Este es con Tiempo en Hielo (TOI)
+modelo_toi <- lm(Salary ~ TOI, data = datos_filtrados)
+summary(modelo_toi)
+
+# Gráfico del modelo TOI
+ggplot(datos_filtrados, aes(x = TOI, y = Salary)) +
+  geom_point(alpha = 0.6) +
+  geom_smooth(method = "lm", se = TRUE, color = "lightblue") +
+  labs(title = "Modelo lineal: TOI vs Salario",
+       x = "Tiempo en hielo (TOI)",
+       y = "Salario") +
+  theme_minimal()
+
+
+# Este es por Goles Esperados Individuales (ixG)
+modelo_ixg <- lm(Salary ~ ixG, data = datos_filtrados)
+summary(modelo_ixg)
+
+# Gráfico del modelo ixG
+ggplot(datos_filtrados, aes(x = ixG, y = Salary)) +
+  geom_point(alpha = 0.6) +
+  geom_smooth(method = "lm", se = TRUE, color = "darkred") +
+  labs(title = "Modelo lineal: ixG vs Salario",
+       x = "Goles esperados individuales (ixG)",
+       y = "Salario") +
+  theme_minimal()
+
+
+# Este es por contribuciones ofensivas (OPS)
+modelo_ops <- lm(Salary ~ OPS, data = datos_filtrados)
+summary(modelo_ops)
+
+# Gráfico del modelo OPS
+ggplot(datos_filtrados, aes(x = OPS, y = Salary)) +
+  geom_point(alpha = 0.6) +
+  geom_smooth(method = "lm", se = TRUE, color = "purple") +
+  labs(title = "Modelo lineal: OPS vs Salario",
+       x = "Contribuciones ofensivas (OPS)",
+       y = "Salario") +
+  theme_minimal()
+
+
+# Y este es por contribuciones defensivas (DPS)
+modelo_dps <- lm(Salary ~ DPS, data = datos_filtrados)
+summary(modelo_dps)
+
+# Gráfico del modelo DPS
+ggplot(datos_filtrados, aes(x = DPS, y = Salary)) +
+  geom_point(alpha = 0.6) +
+  geom_smooth(method = "lm", se = TRUE, color = "darkgreen") +
+  labs(title = "Modelo lineal: DPS vs Salario",
+       x = "Contribuciones defensivas (DPS)",
+       y = "Salario") +
+  theme_minimal()
+
+
+```
